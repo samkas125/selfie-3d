@@ -5,18 +5,18 @@ Convert your selfie into 3D models using open-source AI models - with two modes!
 ## Features
 
 ### Mode 1: 3D Bust Generator (app.py)
-- 📸 Upload selfie photos
-- 🤖 Automatic 3D face reconstruction using MediaPipe Face Mesh
-- 🎨 Real-time 3D model preview in browser
-- 📥 Export as STL (for 3D printing) or OBJ format
-- 🖥️ Clean, modern web interface
+- Upload selfie photos
+- Automatic 3D face reconstruction using MediaPipe Face Mesh
+- Real-time 3D model preview in browser
+- Export as STL (for 3D printing) or OBJ format
+- Clean, modern web interface
 
-### Mode 2: Textured 3D Face Generator (app_textured.py) ⭐ NEW
-- 🎨 Full color texture mapping
-- 📷 Photo-realistic 3D face models
-- 🗺️ UV-mapped geometry with texture coordinates
-- 📦 Export as OBJ + MTL + PNG texture
-- ✨ Enhanced depth and detail
+### Mode 2: Textured 3D Face Generator (app_textured.py)
+- Full color texture mapping
+- Photo-realistic 3D face models
+- UV-mapped geometry with texture coordinates
+- Export as OBJ + MTL + PNG texture
+- Enhanced depth and detail
 
 ## Technologies Used
 
@@ -95,7 +95,7 @@ python app_textured.py
 ```
 selfie-3d/
 ├── app.py                      # Basic 3D bust generator
-├── app_textured.py             # Textured 3D face generator ⭐
+├── app_textured.py             # Textured 3D face generator
 ├── face_mesh_utils.py          # Shared utilities module
 ├── textured_mesh_generator.py  # Texture mapping & UV generation
 ├── requirements.txt            # Python dependencies
