@@ -4,7 +4,10 @@ Shared utilities for face mesh processing
 import cv2
 import numpy as np
 import mediapipe as mp
+import trimesh
 from pathlib import Path
+from scipy.sparse import csr_matrix
+from scipy.sparse.linalg import spsolve
 
 # Initialize MediaPipe Face Mesh
 mp_face_mesh = mp.solutions.face_mesh
@@ -110,3 +113,196 @@ FACE_MESH_TRIANGLES = [
 def get_face_triangles():
     """Get predefined face mesh triangles."""
     return FACE_MESH_TRIANGLES
+
+
+# Post-processing functions for mesh quality improvement
+
+def laplacian_smooth(mesh, iterations=3, lambda_factor=0.5):
+    """
+    Apply Laplacian smoothing to reduce mesh noise and improve surface quality.
+
+    Args:
+        mesh: trimesh.Trimesh object
+        iterations: Number of smoothing iterations
+        lambda_factor: Smoothing strength (0-1), higher = more smoothing
+
+    Returns:
+        Smoothed trimesh.Trimesh object
+    """
+    vertices = mesh.vertices.copy()
+    faces = mesh.faces
+
+    # Build adjacency information
+    vertex_neighbors = [set() for _ in range(len(vertices))]
+    for face in faces:
+        for i in range(3):
+            v1, v2 = face[i], face[(i + 1) % 3]
+            vertex_neighbors[v1].add(v2)
+            vertex_neighbors[v2].add(v1)
+
+    # Perform iterative smoothing
+    for _ in range(iterations):
+        new_vertices = vertices.copy()
+        for i, neighbors in enumerate(vertex_neighbors):
+            if len(neighbors) > 0:
+                # Calculate Laplacian (average of neighbors)
+                neighbor_positions = vertices[list(neighbors)]
+                laplacian = neighbor_positions.mean(axis=0) - vertices[i]
+                # Apply smoothing with lambda factor
+                new_vertices[i] = vertices[i] + lambda_factor * laplacian
+        vertices = new_vertices
+
+    return trimesh.Trimesh(vertices=vertices, faces=faces)
+
+
+def smooth_normals(mesh):
+    """
+    Compute and smooth vertex normals for better lighting.
+
+    Args:
+        mesh: trimesh.Trimesh object
+
+    Returns:
+        trimesh.Trimesh with smoothed normals
+    """
+    # Trimesh automatically computes vertex normals
+    # This ensures they're properly averaged from adjacent faces
+    mesh.fix_normals()
+    return mesh
+
+
+def subdivide_mesh(mesh, iterations=1):
+    """
+    Subdivide mesh to increase polygon density for smoother appearance.
+    Uses Loop subdivision for smooth results.
+
+    Args:
+        mesh: trimesh.Trimesh object
+        iterations: Number of subdivision iterations (each doubles triangle count)
+
+    Returns:
+        Subdivided trimesh.Trimesh object
+    """
+    for _ in range(iterations):
+        # Use trimesh's subdivision which implements Loop subdivision
+        mesh = mesh.subdivide()
+    return mesh
+
+
+def remove_duplicate_vertices(mesh, threshold=1e-6):
+    """
+    Remove duplicate or very close vertices.
+
+    Args:
+        mesh: trimesh.Trimesh object
+        threshold: Distance threshold for considering vertices as duplicates
+
+    Returns:
+        Cleaned trimesh.Trimesh object
+    """
+    mesh.merge_vertices(merge_tex=True, merge_norm=True, digits_vertex=6)
+    return mesh
+
+
+def enhance_depth(vertices, depth_scale=2.5, preserve_landmarks=True):
+    """
+    Enhanced depth scaling with feature preservation.
+
+    Args:
+        vertices: numpy array of 3D vertices
+        depth_scale: Scale factor for Z coordinates
+        preserve_landmarks: If True, use non-linear scaling to preserve important features
+
+    Returns:
+        Enhanced vertices with better depth
+    """
+    vertices_enhanced = vertices.copy()
+
+    if preserve_landmarks:
+        # Non-linear depth enhancement - more at center, less at edges
+        center_z = vertices[:, 2].mean()
+        depth_variation = np.abs(vertices[:, 2] - center_z)
+        max_variation = depth_variation.max()
+
+        if max_variation > 0:
+            # Apply stronger scaling to protruding features
+            scale_factors = 1.0 + (depth_variation / max_variation) * (depth_scale - 1.0)
+            vertices_enhanced[:, 2] = center_z + (vertices[:, 2] - center_z) * scale_factors
+    else:
+        vertices_enhanced[:, 2] *= depth_scale
+
+    return vertices_enhanced
+
+
+def validate_and_fix_mesh(mesh):
+    """
+    Validate mesh and fix common issues.
+
+    Args:
+        mesh: trimesh.Trimesh object
+
+    Returns:
+        Fixed trimesh.Trimesh object and list of issues found
+    """
+    issues = []
+
+    # Check for degenerate faces
+    if not mesh.is_valid:
+        issues.append("Invalid mesh geometry")
+        mesh.remove_degenerate_faces()
+
+    # Check for infinite values
+    if not mesh.is_finite:
+        issues.append("Infinite values in mesh")
+        mesh = mesh.remove_infinite_values()
+
+    # Fix normals
+    if not mesh.is_winding_consistent:
+        issues.append("Inconsistent face winding")
+        mesh.fix_normals()
+
+    # Remove duplicate vertices
+    mesh.merge_vertices()
+
+    # Remove unreferenced vertices
+    mesh.remove_unreferenced_vertices()
+
+    return mesh, issues
+
+
+def apply_post_processing(mesh, smooth_iterations=2, subdivide_iterations=0,
+                          lambda_factor=0.3, fix_mesh=True):
+    """
+    Apply comprehensive post-processing to improve mesh quality.
+
+    Args:
+        mesh: trimesh.Trimesh object
+        smooth_iterations: Number of Laplacian smoothing iterations
+        subdivide_iterations: Number of subdivision iterations (0 = none)
+        lambda_factor: Smoothing strength (0-1)
+        fix_mesh: Whether to validate and fix mesh issues
+
+    Returns:
+        Post-processed trimesh.Trimesh object
+    """
+    # Validate and fix mesh first
+    if fix_mesh:
+        mesh, issues = validate_and_fix_mesh(mesh)
+        if issues:
+            print(f"Fixed mesh issues: {', '.join(issues)}")
+
+    # Remove duplicate vertices
+    mesh = remove_duplicate_vertices(mesh)
+
+    # Subdivide if requested (increases polygon density)
+    if subdivide_iterations > 0:
+        mesh = subdivide_mesh(mesh, subdivide_iterations)
+
+    # Apply Laplacian smoothing
+    if smooth_iterations > 0:
+        mesh = laplacian_smooth(mesh, iterations=smooth_iterations, lambda_factor=lambda_factor)
+
+    # Smooth normals for better lighting
+    mesh = smooth_normals(mesh)
+
+    return mesh

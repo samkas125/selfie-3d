@@ -7,6 +7,7 @@ from PIL import Image
 import io
 import os
 from pathlib import Path
+from face_mesh_utils import apply_post_processing, enhance_depth
 
 app = Flask(__name__)
 app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max file size
@@ -56,6 +57,9 @@ def process_selfie_to_3d(image_path):
 
     vertices = np.array(vertices)
 
+    # Apply enhanced depth with feature preservation
+    vertices = enhance_depth(vertices, depth_scale=2.5, preserve_landmarks=True)
+
     # Center the mesh
     vertices -= vertices.mean(axis=0)
 
@@ -75,9 +79,15 @@ def process_selfie_to_3d(image_path):
     # Create trimesh object
     mesh = trimesh.Trimesh(vertices=vertices, faces=faces)
 
-    # Add some depth to make it more 3D printable
-    # Scale Z dimension to create more depth
-    mesh.vertices[:, 2] *= 2.0
+    # Apply post-processing for better quality
+    print("Applying post-processing to improve mesh quality...")
+    mesh = apply_post_processing(
+        mesh,
+        smooth_iterations=2,
+        subdivide_iterations=0,  # Can be increased to 1 for higher quality
+        lambda_factor=0.3,
+        fix_mesh=True
+    )
 
     # Make the mesh solid by adding a back face
     mesh = make_solid_bust(mesh)
